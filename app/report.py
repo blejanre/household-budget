@@ -8,16 +8,19 @@ from app.money import format_cents
 def summary_from(month: str, totals: dict[str, int], groups: list[dict]) -> dict:
     income = totals["income"]
     spending = totals["spending"]
+    savings = totals["savings"]
     return {
         "month": month,
         "currency": "CAD",
         "totals": {
             "income": format_cents(income),
             "spending": format_cents(spending),
-            "net": format_cents(income - spending),
+            "savings": format_cents(savings),
+            "net": format_cents(income - spending - savings),
         },
         "income_by_category": [_group_public(row) for row in groups if row["kind"] == "income"],
         "spending_by_category": [_group_public(row) for row in groups if row["kind"] == "spending"],
+        "savings_by_category": [_group_public(row) for row in groups if row["kind"] == "savings"],
     }
 
 
@@ -46,6 +49,7 @@ def export_from(
         "totals": report["totals"],
         "income_by_category": report["income_by_category"],
         "spending_by_category": report["spending_by_category"],
+        "savings_by_category": report["savings_by_category"],
         "transactions": report["transactions"],
     }
 
@@ -59,6 +63,7 @@ def render_markdown(report: dict) -> str:
         f"currency: {report['currency']}",
         f"income_total: {totals['income']}",
         f"spending_total: {totals['spending']}",
+        f"savings_total: {totals['savings']}",
         f"net: {totals['net']}",
         "",
         "## Income by category",
@@ -68,6 +73,10 @@ def render_markdown(report: dict) -> str:
         "## Spending by category",
         "",
         *_category_lines(report["spending_by_category"]),
+        "",
+        "## Savings by category",
+        "",
+        *_category_lines(report["savings_by_category"]),
         "",
         "## Transactions",
         "",
@@ -91,6 +100,7 @@ def render_markdown(report: dict) -> str:
 def _group_public(row: dict) -> dict:
     return {
         "category": row["category"],
+        "category_id": row["category_id"],
         "total": format_cents(row["total_cents"]),
         "count": row["count"],
     }

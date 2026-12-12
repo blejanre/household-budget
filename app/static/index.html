@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Budget">
   <title>Household budget</title>
-  <link rel="stylesheet" href="/static/styles.css?v=2">
+  <link rel="stylesheet" href="/static/styles.css?v=3">
 </head>
 <body>
   <div id="login-view">
@@ -27,16 +27,20 @@
 
   <div id="app-view" class="shell" hidden>
     <header class="mast">
-      <p class="eyebrow">Household budget</p>
-      <h1 id="screen-title">Add</h1>
+      <button id="back-button" class="back" type="button" hidden aria-label="Back">←</button>
+      <div>
+        <p class="eyebrow">Household budget</p>
+        <h1 id="screen-title">Add</h1>
+      </div>
     </header>
 
     <main>
       <section id="screen-add" class="stack">
         <form id="entry-form" class="card stack">
-          <div class="segment" role="group" aria-label="Income or spending">
+          <div class="segment" role="group" aria-label="Income, spending, or savings">
             <button type="button" data-kind="income" aria-pressed="false">Income</button>
             <button type="button" data-kind="spending" aria-pressed="true">Spending</button>
+            <button type="button" data-kind="savings" aria-pressed="false">Savings</button>
           </div>
           <label class="field">
             <span>Date</span>
@@ -66,7 +70,7 @@
         <details class="panel">
           <summary>Categories</summary>
           <div class="stack panel-body">
-            <p class="hint">New categories use whichever of Income or Spending is selected above. Removing one hides it from new entries. Older entries keep it.</p>
+            <p class="hint">New categories use whichever of Income, Spending, or Savings is selected above. Removing one hides it from new entries. Older entries keep it.</p>
             <form id="category-form" class="category-add">
               <label class="field">
                 <span>New category</span>
@@ -90,7 +94,7 @@
           <button type="button" data-month-step="1" aria-label="Next month">Next</button>
         </div>
         <p id="month-count" class="hint"></p>
-        <p id="month-hint" class="hint" hidden>Tap an entry to edit it.</p>
+        <p id="month-hint" class="hint" hidden>Tap a category for its entries, or an entry to edit it.</p>
         <div id="month-list" class="stack"></div>
         <p id="month-empty" class="hint" hidden>No entries this month.</p>
       </section>
@@ -105,7 +109,8 @@
         <div class="totals">
           <div><span>Income</span><strong id="total-income" class="income"></strong></div>
           <div><span>Spending</span><strong id="total-spending" class="spending"></strong></div>
-          <div><span>Net</span><strong id="total-net"></strong></div>
+          <div><span>Savings</span><strong id="total-savings" class="savings"></strong></div>
+          <div><span>Left</span><strong id="total-net"></strong></div>
         </div>
         <p id="difference-text" class="difference"></p>
         <div id="compare" class="stack"></div>
@@ -113,6 +118,21 @@
         <div id="income-bars" class="stack"></div>
         <h2>Spending</h2>
         <div id="spending-bars" class="stack"></div>
+        <h2>Savings</h2>
+        <div id="savings-bars" class="stack"></div>
+      </section>
+
+      <section id="screen-category" class="stack" hidden>
+        <div class="month-bar">
+          <button type="button" data-month-step="-1" aria-label="Previous month">Prev</button>
+          <h2 class="month-label"></h2>
+          <button type="button" data-month-step="1" aria-label="Next month">Next</button>
+        </div>
+        <p id="category-kind" class="hint"></p>
+        <p id="category-total" class="category-total"></p>
+        <p id="category-hint" class="hint" hidden>Tap an entry to edit it.</p>
+        <div id="category-list" class="stack"></div>
+        <p id="category-empty" class="hint" hidden>No entries this month.</p>
       </section>
 
       <section id="screen-export" class="stack" hidden>
@@ -138,6 +158,6 @@
   </div>
 
   <noscript>This budget needs JavaScript.</noscript>
-  <script src="/static/app.js?v=2"></script>
+  <script src="/static/app.js?v=3"></script>
 </body>
 </html>

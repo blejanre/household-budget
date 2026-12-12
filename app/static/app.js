@@ -5,7 +5,11 @@ const state = {
   categories: [],
   transactions: [],
   editing: null,
+  categoryId: null,
+  nav: [],
 };
+
+const KIND_LABEL = { income: "Income", spending: "Spending", savings: "Savings" };
 
 function todayISO() {
   const now = new Date();
@@ -208,14 +212,71 @@ function renderMonthLabels() {
   });
 }
 
-async function showScreen(name, { fromTab = false } = {}) {
-  if (fromTab && name === "add") resetForm();
+function updateBackButton() {
+  document.querySelector("#back-button").hidden = state.nav.length === 0;
+}
+
+function snapshotForm() {
+  return {
+    editing: state.editing ? { ...state.editing } : null,
+    kind: state.kind,
+    date: document.querySelector("#entry-date").value,
+    amount: document.querySelector("#entry-amount").value,
+    notes: document.querySelector("#entry-notes").value,
+    categoryId: document.querySelector("#entry-category").value,
+    saveLabel: document.querySelector("#save-entry").textContent,
+    cancelHidden: document.querySelector("#cancel-edit").hidden,
+    deleteHidden: document.querySelector("#delete-entry").hidden,
+  };
+}
+
+function applyForm(form) {
+  state.editing = form.editing;
+  document.querySelector("#entry-date").value = form.date;
+  document.querySelector("#entry-amount").value = form.amount;
+  document.querySelector("#entry-notes").value = form.notes;
+  document.querySelector("#form-error").textContent = "";
+  document.querySelector("#save-entry").textContent = form.saveLabel;
+  document.querySelector("#cancel-edit").hidden = form.cancelHidden;
+  document.querySelector("#delete-entry").hidden = form.deleteHidden;
+  setKind(form.kind);
+  renderCategorySelect(form.categoryId ? Number(form.categoryId) : undefined);
+}
+
+function rememberHere() {
+  state.nav.push({
+    screen: state.screen,
+    scroll: window.scrollY,
+    categoryId: state.categoryId,
+    month: state.month,
+    form: snapshotForm(),
+  });
+  updateBackButton();
+}
+
+function tabFor(name) {
+  if (name === "month" || name === "summary" || name === "export" || name === "add") {
+    if (name !== "add" || state.nav.length === 0) return name;
+  }
+  const parent = [...state.nav].reverse().find((item) =>
+    item.screen === "month" || item.screen === "summary" || item.screen === "export" || item.screen === "add"
+  );
+  return parent ? parent.screen : "month";
+}
+
+async function showScreen(name, { fromTab = false, scroll = null } = {}) {
+  if (fromTab) {
+    state.nav = [];
+    state.categoryId = null;
+    if (name === "add") resetForm();
+  }
   state.screen = name;
-  for (const screen of ["add", "month", "summary", "export"]) {
+  for (const screen of ["add", "month", "summary", "export", "category"]) {
     document.querySelector(`#screen-${screen}`).hidden = screen !== name;
   }
+  const currentTab = tabFor(name);
   document.querySelectorAll(".tab").forEach((tab) => {
-    if (tab.dataset.screen === name) tab.setAttribute("aria-current", "page");
+    if (tab.dataset.screen === currentTab) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   });
   const titles = {
@@ -223,22 +284,47 @@ async function showScreen(name, { fromTab = false } = {}) {
     month: "This month",
     summary: "Summary",
     export: "Export",
+    category: "Category",
   };
   document.querySelector("#screen-title").textContent = titles[name];
   renderMonthLabels();
-  window.scrollTo(0, 0);
+  updateBackButton();
   if (name === "month") await loadMonth();
   if (name === "summary") await loadSummary();
   if (name === "export") await loadPreview();
+  if (name === "category") await loadCategory();
+  const top = scroll == null ? 0 : scroll;
+  requestAnimationFrame(() => window.scrollTo(0, top));
 }
 
 async function changeMonth(delta) {
   state.month = shiftMonth(state.month, delta);
   sessionStorage.setItem("budget-month", state.month);
   renderMonthLabels();
+  window.scrollTo(0, 0);
   if (state.screen === "month") await loadMonth();
   if (state.screen === "summary") await loadSummary();
   if (state.screen === "export") await loadPreview();
+  if (state.screen === "category") await loadCategory();
+}
+
+async function goBack() {
+  const prev = state.nav.pop();
+  if (!prev) {
+    updateBackButton();
+    return;
+  }
+  state.categoryId = prev.categoryId;
+  state.month = prev.month;
+  sessionStorage.setItem("budget-month", state.month);
+  applyForm(prev.form);
+  await showScreen(prev.screen, { scroll: prev.scroll });
+}
+
+async function openCategory(categoryId) {
+  rememberHere();
+  state.categoryId = Number(categoryId);
+  await showScreen("category");
 }
 
 async function loadMonth() {
@@ -262,42 +348,115 @@ async function loadMonth() {
   document.querySelector("#month-hint").hidden = state.transactions.length === 0;
   const noun = state.transactions.length === 1 ? "entry" : "entries";
   count.textContent = `${state.transactions.length} ${noun}`;
-  for (const tx of state.transactions) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "entry";
-    button.dataset.edit = String(tx.id);
-    const date = document.createElement("span");
-    date.className = "entry-date";
-    date.textContent = shortDate(tx.date);
-    const main = document.createElement("span");
-    main.className = "entry-main";
-    const category = document.createElement("span");
-    category.className = "entry-cat";
-    category.textContent = tx.category;
-    main.append(category);
-    if (tx.notes) {
-      const note = document.createElement("span");
-      note.className = "entry-note";
-      note.textContent = tx.notes;
-      main.append(note);
-    }
-    const amount = document.createElement("span");
-    amount.className = `entry-amt ${tx.kind}`;
-    amount.textContent = money(tx.amount);
-    button.append(date, main, amount);
-    list.append(button);
+  for (const group of groupTransactions(state.transactions)) {
+    list.append(monthGroup(group));
   }
+}
+
+function groupTransactions(rows) {
+  const groups = [];
+  const index = new Map();
+  for (const tx of rows) {
+    let group = index.get(tx.category_id);
+    if (!group) {
+      group = { id: tx.category_id, name: tx.category, kind: tx.kind, items: [] };
+      index.set(tx.category_id, group);
+      groups.push(group);
+    }
+    group.items.push(tx);
+  }
+  return groups;
+}
+
+function monthGroup(group) {
+  const section = document.createElement("section");
+  section.className = "month-group";
+  const header = document.createElement("button");
+  header.type = "button";
+  header.className = "category-link";
+  header.dataset.category = String(group.id);
+  const name = document.createElement("span");
+  name.textContent = group.name;
+  const total = group.items.reduce((sum, tx) => sum + toCents(tx.amount), 0);
+  const meta = document.createElement("span");
+  const noun = group.items.length === 1 ? "entry" : "entries";
+  meta.textContent = `${moneyFromCents(total)} · ${group.items.length} ${noun}`;
+  header.append(name, meta);
+  section.append(header);
+  for (const tx of group.items) section.append(entryButton(tx));
+  return section;
+}
+
+function entryButton(tx) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "entry";
+  button.dataset.edit = String(tx.id);
+  const date = document.createElement("span");
+  date.className = "entry-date";
+  date.textContent = shortDate(tx.date);
+  const main = document.createElement("span");
+  main.className = "entry-main";
+  const category = document.createElement("span");
+  category.className = "entry-cat";
+  category.textContent = tx.category;
+  main.append(category);
+  if (tx.notes) {
+    const note = document.createElement("span");
+    note.className = "entry-note";
+    note.textContent = tx.notes;
+    main.append(note);
+  }
+  const amount = document.createElement("span");
+  amount.className = `entry-amt ${tx.kind}`;
+  amount.textContent = money(tx.amount);
+  button.append(date, main, amount);
+  return button;
+}
+
+async function loadCategory() {
+  const category = state.categories.find((item) => item.id === state.categoryId);
+  const kind = document.querySelector("#category-kind");
+  const total = document.querySelector("#category-total");
+  const list = document.querySelector("#category-list");
+  const empty = document.querySelector("#category-empty");
+  const hint = document.querySelector("#category-hint");
+  document.querySelector("#screen-title").textContent = category ? category.name : "Category";
+  kind.textContent = category ? `${KIND_LABEL[category.kind] || category.kind} this month` : "";
+  let rows = [];
+  try {
+    state.transactions = await api(`/api/transactions?month=${state.month}`);
+    rows = state.transactions.filter((tx) => tx.category_id === state.categoryId);
+  } catch (error) {
+    state.transactions = [];
+    list.replaceChildren();
+    empty.hidden = false;
+    empty.textContent = error.message;
+    hint.hidden = true;
+    total.textContent = "";
+    return;
+  }
+  const cents = rows.reduce((sum, tx) => sum + toCents(tx.amount), 0);
+  total.textContent = moneyFromCents(cents);
+  total.className = `category-total ${category ? category.kind : ""}`;
+  list.replaceChildren();
+  empty.hidden = rows.length > 0;
+  empty.textContent = "No entries this month.";
+  hint.hidden = rows.length === 0;
+  for (const tx of rows) list.append(entryButton(tx));
 }
 
 function differenceSentence(totals) {
   const income = toCents(totals.income);
   const spending = toCents(totals.spending);
-  const net = income - spending;
-  if (income === 0 && spending === 0) return "No income or spending this month.";
-  if (net === 0) return "Income and spending match.";
-  if (net > 0) return `Income is ${moneyFromCents(net)} more than spending.`;
-  return `Spending is ${moneyFromCents(-net)} more than income.`;
+  const savings = toCents(totals.savings);
+  const net = income - spending - savings;
+  if (income === 0 && spending === 0 && savings === 0) {
+    return "No income, spending, or savings this month.";
+  }
+  if (net === 0) return "Income matches spending and savings.";
+  if (net > 0) return `${moneyFromCents(net)} of income is not allocated to spending or savings.`;
+  return `Spending and savings are ${moneyFromCents(-net)} more than income.`;
 }
 
 async function loadSummary() {
@@ -310,6 +469,7 @@ async function loadSummary() {
   }
   document.querySelector("#total-income").textContent = money(data.totals.income);
   document.querySelector("#total-spending").textContent = money(data.totals.spending);
+  document.querySelector("#total-savings").textContent = money(data.totals.savings);
   const net = document.querySelector("#total-net");
   const netCents = toCents(data.totals.net);
   net.textContent = money(data.totals.net);
@@ -319,6 +479,7 @@ async function loadSummary() {
   renderCompare(data.totals);
   renderBars(document.querySelector("#income-bars"), data.income_by_category, "income");
   renderBars(document.querySelector("#spending-bars"), data.spending_by_category, "spending");
+  renderBars(document.querySelector("#savings-bars"), data.savings_by_category, "savings");
 }
 
 function renderCompare(totals) {
@@ -326,11 +487,13 @@ function renderCompare(totals) {
   box.replaceChildren();
   const income = toCents(totals.income);
   const spending = toCents(totals.spending);
-  if (income === 0 && spending === 0) return;
-  const max = Math.max(income, spending);
+  const savings = toCents(totals.savings);
+  if (income === 0 && spending === 0 && savings === 0) return;
+  const max = Math.max(income, spending, savings);
   box.append(
     compareRow("Income", income, max, "income"),
-    compareRow("Spending", spending, max, "spending")
+    compareRow("Spending", spending, max, "spending"),
+    compareRow("Savings", savings, max, "savings")
   );
 }
 
@@ -352,13 +515,15 @@ function renderBars(container, rows, kind) {
   }
   const max = Math.max(...rows.map((row) => toCents(row.total)));
   for (const row of rows) {
-    const wrap = document.createElement("div");
+    const wrap = document.createElement("button");
+    wrap.type = "button";
     wrap.className = "bar-row stack";
     const noun = row.count === 1 ? "entry" : "entries";
     wrap.append(
       barLabel(row.category, `${money(row.total)} · ${row.count} ${noun}`),
       barTrack(toCents(row.total), max, kind)
     );
+    wrap.dataset.category = String(row.category_id);
     container.append(wrap);
   }
 }
@@ -463,9 +628,12 @@ async function saveEntry(event) {
         method: "PATCH",
         body: JSON.stringify(payload),
       });
-      rememberMonth(payload.date);
-      resetForm();
-      await showScreen("month");
+      if (state.nav.length) await goBack();
+      else {
+        rememberMonth(payload.date);
+        resetForm();
+        await showScreen("month");
+      }
     } else {
       await api("/api/transactions", {
         method: "POST",
@@ -494,14 +662,18 @@ async function deleteEntry() {
   if (!window.confirm(`Delete this ${state.editing.category} entry?`)) return;
   try {
     await api(`/api/transactions/${state.editing.id}`, { method: "DELETE" });
-    resetForm();
-    await showScreen("month");
+    if (state.nav.length) await goBack();
+    else {
+      resetForm();
+      await showScreen("month");
+    }
   } catch (error) {
     document.querySelector("#form-error").textContent = error.message;
   }
 }
 
 function startEdit(tx) {
+  rememberHere();
   state.editing = tx;
   document.querySelector("#entry-date").value = tx.date;
   document.querySelector("#entry-amount").value = tx.amount;
@@ -573,20 +745,18 @@ document.querySelector("#login-form").addEventListener("submit", async (event) =
 
 document.querySelector("#entry-form").addEventListener("submit", saveEntry);
 document.querySelector("#cancel-edit").addEventListener("click", async () => {
-  resetForm();
-  await showScreen("month");
+  if (state.nav.length) await goBack();
+  else {
+    resetForm();
+    await showScreen("month");
+  }
 });
+document.querySelector("#back-button").addEventListener("click", () => goBack());
 document.querySelector("#delete-entry").addEventListener("click", deleteEntry);
 document.querySelector("#category-form").addEventListener("submit", addCategory);
 document.querySelector(".segment").addEventListener("click", (event) => {
   const button = event.target.closest("[data-kind]");
   if (button) setKind(button.dataset.kind);
-});
-document.querySelector("#month-list").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-edit]");
-  if (!button) return;
-  const tx = state.transactions.find((row) => row.id === Number(button.dataset.edit));
-  if (tx) startEdit(tx);
 });
 document.querySelector("#download-md").addEventListener("click", () => downloadReport("md"));
 document.querySelector("#download-json").addEventListener("click", () => downloadReport("json"));
@@ -612,7 +782,18 @@ document.addEventListener("click", async (event) => {
     return;
   }
   const restore = event.target.closest("[data-restore]");
-  if (restore) await setHidden(Number(restore.dataset.restore), false);
+  if (restore) {
+    await setHidden(Number(restore.dataset.restore), false);
+    return;
+  }
+  const edit = event.target.closest("[data-edit]");
+  if (edit) {
+    const tx = state.transactions.find((row) => row.id === Number(edit.dataset.edit));
+    if (tx) startEdit(tx);
+    return;
+  }
+  const category = event.target.closest("[data-category]");
+  if (category) await openCategory(category.dataset.category);
 });
 
 fetch("/api/session")

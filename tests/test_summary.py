@@ -22,9 +22,8 @@ SPENDING = [
     "Medication",
     "Pets",
     "Beauty appt.",
-    "Ben Savings",
-    "Carly Retirement",
 ]
+SAVINGS = ["Ben Savings", "Carly Retirement"]
 
 
 @pytest.fixture
@@ -45,6 +44,15 @@ def login(client: TestClient) -> None:
     cookie = response.headers["set-cookie"].lower()
     assert "httponly" in cookie
     assert "samesite=lax" in cookie
+
+
+def grouped(client: TestClient, name: str, total: str, count: int, kind: str = "spending") -> dict:
+    return {
+        "category": name,
+        "category_id": category_id(client, name, kind),
+        "total": total,
+        "count": count,
+    }
 
 
 def category_id(client: TestClient, name: str, kind: str = "spending") -> int:
@@ -89,8 +97,10 @@ def test_starter_categories(client):
     rows = client.get("/api/categories").json()
     income = [row["name"] for row in rows if row["kind"] == "income"]
     spending = [row["name"] for row in rows if row["kind"] == "spending"]
+    savings = [row["name"] for row in rows if row["kind"] == "savings"]
     assert income == INCOME
     assert spending == SPENDING
+    assert savings == SAVINGS
     assert all(row["hidden"] is False for row in rows)
 
     duplicate = client.post("/api/categories", json={"name": "groceries", "kind": "spending"})
@@ -139,12 +149,18 @@ def test_summary_net_and_export(client):
 
     summary = client.get("/api/summary", params={"month": "2026-11"}).json()
     assert summary["currency"] == "CAD"
-    assert summary["totals"] == {"income": "100.00", "spending": "0.30", "net": "99.70"}
-    assert summary["income_by_category"] == [{"category": "Ben Elm", "total": "100.00", "count": 1}]
-    assert summary["spending_by_category"] == [{"category": "Groceries", "total": "0.30", "count": 2}]
+    assert summary["totals"] == {
+        "income": "100.00",
+        "spending": "0.30",
+        "savings": "0.00",
+        "net": "99.70",
+    }
+    assert summary["income_by_category"] == [grouped(client, "Ben Elm", "100.00", 1, "income")]
+    assert summary["spending_by_category"] == [grouped(client, "Groceries", "0.30", 2)]
+    assert summary["savings_by_category"] == []
 
     other = client.get("/api/summary", params={"month": "2026-10"}).json()
-    assert other["totals"] == {"income": "0.00", "spending": "0.00", "net": "0.00"}
+    assert other["totals"] == {"income": "0.00", "spending": "0.00", "savings": "0.00", "net": "0.00"}
     assert client.get("/api/summary", params={"month": "2026-13"}).status_code == 400
 
     markdown = client.get("/api/export", params={"month": "2026-11", "format": "md"})
@@ -155,7 +171,9 @@ def test_summary_net_and_export(client):
     assert "currency: CAD" in text
     assert "income_total: 100.00" in text
     assert "spending_total: 0.30" in text
+    assert "savings_total: 0.00" in text
     assert "net: 99.70" in text
+    assert "## Savings by category" in text
     assert "- Ben Elm: 100.00 (1)" in text
     assert "- Groceries: 0.30 (2)" in text
     assert "a/b line" in text
@@ -253,7 +271,7 @@ def test_hidden_category_stays_on_old_entries(client):
     assert listed[0]["category"] == "Groceries"
 
     summary = client.get("/api/summary", params={"month": "2026-11"}).json()
-    assert summary["spending_by_category"] == [{"category": "Groceries", "total": "12.50", "count": 1}]
+    assert summary["spending_by_category"] == [grouped(client, "Groceries", "12.50", 1)]
     report = json.loads(client.get("/api/export", params={"month": "2026-11", "format": "json"}).text)
     assert report["transactions"][0]["category"] == "Groceries"
     assert "Groceries" in client.get("/api/export", params={"month": "2026-11", "format": "md"}).text
@@ -331,4 +349,105 @@ def test_edit_and_delete_entry(client):
     assert client.delete(f"/api/transactions/{tx_id}").status_code == 204
     summary = client.get("/api/summary", params={"month": "2026-11"}).json()
     assert summary["totals"]["spending"] == "0.00"
+    assert summary["totals"]["savings"] == "0.00"
     assert client.delete(f"/api/transactions/{tx_id}").status_code == 404
+
+
+def test_savings_is_separate_from_spending(client):
+    login(client)
+    assert client.post(
+        "/api/transactions",
+        json={
+            "date": "2026-11-02",
+            "amount": "100.00",
+            "kind": "income",
+            "category_id": category_id(client, "Ben Elm", "income"),
+            "notes": "",
+        },
+    ).status_code == 201
+    assert client.post(
+        "/api/transactions",
+        json={
+            "date": "2026-11-03",
+            "amount": "40.00",
+            "kind": "spending",
+            "category_id": category_id(client, "Groceries"),
+            "notes": "",
+        },
+    ).status_code == 201
+    saved = client.post(
+        "/api/transactions",
+        json={
+            "date": "2026-11-04",
+            "amount": "25.00",
+            "kind": "savings",
+            "category_id": category_id(client, "Ben Savings", "savings"),
+            "notes": "transfer",
+        },
+    )
+    assert saved.status_code == 201
+    assert saved.json()["kind"] == "savings"
+    summary = client.get("/api/summary", params={"month": "2026-11"}).json()
+    assert summary["totals"] == {
+        "income": "100.00",
+        "spending": "40.00",
+        "savings": "25.00",
+        "net": "35.00",
+    }
+    assert summary["savings_by_category"] == [grouped(client, "Ben Savings", "25.00", 1, "savings")]
+    text = client.get("/api/export", params={"month": "2026-11", "format": "md"}).text
+    assert "savings_total: 25.00" in text
+    assert "- Ben Savings: 25.00 (1)" in text
+    assert client.post(
+        "/api/categories",
+        json={"name": "House fund", "kind": "savings"},
+    ).status_code == 201
+
+
+def test_existing_ledger_moves_savings_categories(tmp_path, monkeypatch):
+    import sqlite3
+
+    db = tmp_path / "budget.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        """
+        CREATE TABLE categories (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('income', 'spending')),
+            hidden INTEGER NOT NULL DEFAULT 0,
+            sort_order INTEGER NOT NULL,
+            UNIQUE (name, kind)
+        );
+        CREATE TABLE transactions (
+            id INTEGER PRIMARY KEY,
+            date TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('income', 'spending')),
+            category_id INTEGER NOT NULL REFERENCES categories(id),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        INSERT INTO meta (key, value) VALUES ('seeded', '1');
+        INSERT INTO categories (name, kind, hidden, sort_order)
+        VALUES ('Groceries', 'spending', 0, 0), ('Ben Savings', 'spending', 0, 1);
+        INSERT INTO transactions (date, amount_cents, kind, category_id, notes)
+        VALUES ('2026-11-01', 5000, 'spending', 2, 'transfer');
+        """
+    )
+    conn.commit()
+    conn.close()
+    monkeypatch.setenv("BUDGET_DB", str(db))
+    from app.db import connect, init_db
+
+    init_db()
+    init_db()
+    with connect() as fresh:
+        kinds = {
+            row["name"]: row["kind"]
+            for row in fresh.execute("SELECT name, kind FROM categories")
+        }
+        assert kinds["Ben Savings"] == "savings"
+        assert kinds["Groceries"] == "spending"
+        saved = fresh.execute("SELECT kind FROM transactions").fetchone()
+        assert saved["kind"] == "savings"

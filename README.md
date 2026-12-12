@@ -37,7 +37,8 @@ After that, click Budget on the Dock. The budget opens in the browser. You can c
 
 ## What you can do
 
-- Add an entry with today's date already filled in, an amount, Income or Spending, a category, and an optional note.
+- Add an entry with today's date already filled in, an amount, Income, Spending, or Savings, a category, and an optional note.
+- Tap a category in the month or summary to see that month's entries. The back arrow returns to the page you left.
 - Add a category, or remove one from the dropdown. Older entries keep a category after it is removed. You can put it back later.
 - See the month's entries, and click one to change or delete it.
 - See income, spending, and the difference, with a bar for each category.

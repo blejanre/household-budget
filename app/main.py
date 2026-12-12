@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app.db import (
+    KINDS,
     connect,
     create_category,
     create_transaction,
@@ -182,8 +183,8 @@ def guarded(func):
 
 
 def _parsed_entry(body: TransactionIn) -> dict:
-    if body.kind not in {"income", "spending"}:
-        raise BudgetError("Choose income or spending.")
+    if body.kind not in KINDS:
+        raise BudgetError("Choose income, spending, or savings.")
     return {
         "day": parse_date(body.date),
         "amount_cents": parse_amount_cents(body.amount),
@@ -266,8 +267,8 @@ def create_app() -> FastAPI:
     @guarded
     def post_category(body: CategoryIn, request: Request) -> dict:
         require_user(request)
-        if body.kind not in {"income", "spending"}:
-            raise BudgetError("Choose income or spending.")
+        if body.kind not in KINDS:
+            raise BudgetError("Choose income, spending, or savings.")
         with connect() as conn:
             return create_category(conn, clean_name(body.name), body.kind)
 

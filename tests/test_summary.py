@@ -131,6 +131,7 @@ def test_summary_net_and_export(client):
             "date": "2026-11-03",
             "amount": "0.10",
             "kind": "spending",
+            "method": "debit",
             "category_id": groceries,
             "notes": "a|b\nline",
         },
@@ -142,6 +143,7 @@ def test_summary_net_and_export(client):
             "date": "2026-11-04",
             "amount": "0.20",
             "kind": "spending",
+            "method": "debit",
             "category_id": groceries,
             "notes": "",
         },
@@ -209,6 +211,7 @@ def test_negative_net(client):
             "date": "2026-12-02",
             "amount": "25.00",
             "kind": "spending",
+            "method": "debit",
             "category_id": category_id(client, "Hockey"),
             "notes": "",
         },
@@ -228,6 +231,7 @@ def test_hidden_category_stays_on_old_entries(client):
             "date": "2026-11-05",
             "amount": "12.50",
             "kind": "spending",
+            "method": "debit",
             "category_id": groceries,
             "notes": "milk",
         },
@@ -246,6 +250,7 @@ def test_hidden_category_stays_on_old_entries(client):
             "date": "2026-11-06",
             "amount": "1.00",
             "kind": "spending",
+            "method": "debit",
             "category_id": groceries,
             "notes": "",
         },
@@ -258,6 +263,7 @@ def test_hidden_category_stays_on_old_entries(client):
             "date": "2026-11-05",
             "amount": "12.50",
             "kind": "spending",
+            "method": "debit",
             "category_id": groceries,
             "notes": "milk and bread",
         },
@@ -285,6 +291,7 @@ def test_hidden_category_stays_on_old_entries(client):
                 "date": "2026-11-06",
                 "amount": "1.00",
                 "kind": "spending",
+                "method": "debit",
                 "category_id": groceries,
                 "notes": "",
             },
@@ -297,17 +304,17 @@ def test_rejects_bad_amounts_and_mismatched_kind(client):
     login(client)
     pets = category_id(client, "Pets")
 
-    def post(amount, kind="spending", category=pets, day="2026-11-01"):
-        return client.post(
-            "/api/transactions",
-            json={
-                "date": day,
-                "amount": amount,
-                "kind": kind,
-                "category_id": category,
-                "notes": "",
-            },
-        )
+    def post(amount, kind="spending", category=pets, day="2026-11-01", method="debit"):
+        body = {
+            "date": day,
+            "amount": amount,
+            "kind": kind,
+            "category_id": category,
+            "notes": "",
+        }
+        if kind == "spending":
+            body["method"] = method
+        return client.post("/api/transactions", json=body)
 
     assert post("0").status_code == 400
     assert post("-5").status_code == 400
@@ -328,6 +335,7 @@ def test_edit_and_delete_entry(client):
             "date": "2026-11-08",
             "amount": "8.00",
             "kind": "spending",
+            "method": "debit",
             "category_id": category_id(client, "Violin"),
             "notes": "strings",
         },
@@ -339,6 +347,7 @@ def test_edit_and_delete_entry(client):
             "date": "2026-11-09",
             "amount": "9.25",
             "kind": "spending",
+            "method": "debit",
             "category_id": category_id(client, "Synchro"),
             "notes": "meet",
         },
@@ -371,6 +380,7 @@ def test_savings_is_separate_from_spending(client):
             "date": "2026-11-03",
             "amount": "40.00",
             "kind": "spending",
+            "method": "debit",
             "category_id": category_id(client, "Groceries"),
             "notes": "",
         },
@@ -387,6 +397,7 @@ def test_savings_is_separate_from_spending(client):
     )
     assert saved.status_code == 201
     assert saved.json()["kind"] == "savings"
+    assert saved.json()["method"] is None
     summary = client.get("/api/summary", params={"month": "2026-11"}).json()
     assert summary["totals"] == {
         "income": "100.00",
@@ -402,6 +413,40 @@ def test_savings_is_separate_from_spending(client):
         "/api/categories",
         json={"name": "House fund", "kind": "savings"},
     ).status_code == 201
+
+
+def test_spending_method_is_one_of_three_accounts(client):
+    login(client)
+    groceries = category_id(client, "Groceries")
+
+    def spend(method, amount="1.00"):
+        return client.post(
+            "/api/transactions",
+            json={
+                "date": "2026-11-02",
+                "amount": amount,
+                "kind": "spending",
+                "method": method,
+                "category_id": groceries,
+                "notes": "",
+            },
+        )
+
+    assert spend("cash").status_code == 400
+    assert spend("").status_code == 400
+    debit = spend("debit", "2.00")
+    assert debit.status_code == 201
+    assert debit.json()["method"] == "debit"
+    ben = spend("ben_mastercard", "3.00")
+    assert ben.status_code == 201
+    assert ben.json()["method"] == "ben_mastercard"
+    carly = spend("carly_mastercard", "4.00")
+    assert carly.status_code == 201
+    assert carly.json()["method"] == "carly_mastercard"
+    text = client.get("/api/export", params={"month": "2026-11", "format": "md"}).text
+    assert "Ben Mastercard" in text
+    assert "Carly Mastercard" in text
+    assert "date | kind | method | category | amount | notes" in text
 
 
 def test_existing_ledger_moves_savings_categories(tmp_path, monkeypatch):
@@ -432,7 +477,9 @@ def test_existing_ledger_moves_savings_categories(tmp_path, monkeypatch):
         INSERT INTO categories (name, kind, hidden, sort_order)
         VALUES ('Groceries', 'spending', 0, 0), ('Ben Savings', 'spending', 0, 1);
         INSERT INTO transactions (date, amount_cents, kind, category_id, notes)
-        VALUES ('2026-11-01', 5000, 'spending', 2, 'transfer');
+        VALUES
+            ('2026-11-01', 5000, 'spending', 2, 'transfer'),
+            ('2026-11-02', 1200, 'spending', 1, 'milk');
         """
     )
     conn.commit()
@@ -449,5 +496,13 @@ def test_existing_ledger_moves_savings_categories(tmp_path, monkeypatch):
         }
         assert kinds["Ben Savings"] == "savings"
         assert kinds["Groceries"] == "spending"
-        saved = fresh.execute("SELECT kind FROM transactions").fetchone()
+        saved = fresh.execute(
+            "SELECT kind, method FROM transactions WHERE notes = 'transfer'"
+        ).fetchone()
         assert saved["kind"] == "savings"
+        assert saved["method"] is None
+        groceries = fresh.execute(
+            "SELECT kind, method FROM transactions WHERE notes = 'milk'"
+        ).fetchone()
+        assert groceries["kind"] == "spending"
+        assert groceries["method"] == "debit"

@@ -43,9 +43,10 @@ SAVINGS_CATEGORIES = (
 )
 
 KINDS = ("income", "spending", "savings")
+METHODS = ("debit", "ben_mastercard", "carly_mastercard")
 
 TRANSACTION_SELECT = """
-    SELECT t.id, t.date, t.amount_cents, t.kind, t.category_id, t.notes,
+    SELECT t.id, t.date, t.amount_cents, t.kind, t.method, t.category_id, t.notes,
            c.name AS category, c.hidden AS category_hidden
     FROM transactions t
     JOIN categories c ON c.id = t.category_id
@@ -99,7 +100,8 @@ def init_db() -> None:
                 amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
                 kind TEXT NOT NULL CHECK (kind IN ('income', 'spending', 'savings')),
                 category_id INTEGER NOT NULL REFERENCES categories(id),
-                notes TEXT NOT NULL DEFAULT ''
+                notes TEXT NOT NULL DEFAULT '',
+                method TEXT
             )
             """
         )
@@ -120,6 +122,7 @@ def init_db() -> None:
             _seed_categories(conn)
             conn.execute("INSERT INTO meta (key, value) VALUES ('seeded', '1')")
         _split_starter_savings(conn)
+        _migrate_method(conn)
 
 
 def _table_sql(conn: sqlite3.Connection, name: str) -> str:
@@ -219,6 +222,20 @@ def _split_starter_savings(conn: sqlite3.Connection) -> None:
     conn.execute("INSERT INTO meta (key, value) VALUES ('savings_split', '1')")
 
 
+def _migrate_method(conn: sqlite3.Connection) -> None:
+    """Add the account used for spending. Older spending rows count as Debit."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(transactions)")}
+    if "method" not in columns:
+        conn.execute("ALTER TABLE transactions ADD COLUMN method TEXT")
+    conn.execute(
+        """
+        UPDATE transactions
+        SET method = 'debit'
+        WHERE kind = 'spending' AND (method IS NULL OR method = '')
+        """
+    )
+
+
 def _seed_categories(conn: sqlite3.Connection) -> None:
     for kind, names in (
         ("income", INCOME_CATEGORIES),
@@ -253,6 +270,7 @@ def public_transaction(row: sqlite3.Row) -> dict:
         "category_id": row["category_id"],
         "category": row["category"],
         "category_hidden": bool(row["category_hidden"]),
+        "method": row["method"],
         "notes": row["notes"],
     }
 
@@ -357,15 +375,16 @@ def create_transaction(
     kind: str,
     category_id: int,
     notes: str,
+    method: str | None,
 ) -> dict:
     category = _load_category(conn, category_id)
     _ensure_category(category, kind, allow_hidden=False)
     cursor = conn.execute(
         """
-        INSERT INTO transactions (date, amount_cents, kind, category_id, notes)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO transactions (date, amount_cents, kind, category_id, notes, method)
+        VALUES (?, ?, ?, ?, ?, ?)
         """,
-        (day, amount_cents, kind, category_id, notes),
+        (day, amount_cents, kind, category_id, notes, method),
     )
     return public_transaction(_transaction_row(conn, int(cursor.lastrowid)))
 
@@ -379,6 +398,7 @@ def update_transaction(
     kind: str,
     category_id: int,
     notes: str,
+    method: str | None,
 ) -> dict:
     existing = _transaction_row(conn, tx_id)
     category = _load_category(conn, category_id)
@@ -386,10 +406,10 @@ def update_transaction(
     conn.execute(
         """
         UPDATE transactions
-        SET date = ?, amount_cents = ?, kind = ?, category_id = ?, notes = ?
+        SET date = ?, amount_cents = ?, kind = ?, category_id = ?, notes = ?, method = ?
         WHERE id = ?
         """,
-        (day, amount_cents, kind, category_id, notes, tx_id),
+        (day, amount_cents, kind, category_id, notes, method, tx_id),
     )
     return public_transaction(_transaction_row(conn, tx_id))
 
@@ -444,7 +464,7 @@ def month_groups(conn: sqlite3.Connection, month: str) -> list[dict]:
 def month_export_rows(conn: sqlite3.Connection, month: str) -> list[dict]:
     rows = conn.execute(
         """
-        SELECT t.date, t.kind, c.name AS category, t.amount_cents, t.notes
+        SELECT t.date, t.kind, t.method, c.name AS category, t.amount_cents, t.notes
         FROM transactions t
         JOIN categories c ON c.id = t.category_id
         WHERE substr(t.date, 1, 7) = ?
@@ -456,6 +476,7 @@ def month_export_rows(conn: sqlite3.Connection, month: str) -> list[dict]:
         {
             "date": row["date"],
             "kind": row["kind"],
+            "method": row["method"],
             "category": row["category"],
             "amount_cents": int(row["amount_cents"]),
             "notes": row["notes"],

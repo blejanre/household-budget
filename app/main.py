@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from app.db import (
     KINDS,
+    METHODS,
     connect,
     create_category,
     create_transaction,
@@ -64,6 +65,7 @@ class TransactionIn(BaseModel):
     date: str = ""
     amount: str = ""
     kind: str = ""
+    method: str = ""
     category_id: int
     notes: str = ""
 
@@ -185,12 +187,18 @@ def guarded(func):
 def _parsed_entry(body: TransactionIn) -> dict:
     if body.kind not in KINDS:
         raise BudgetError("Choose income, spending, or savings.")
+    method = None
+    if body.kind == "spending":
+        if body.method not in METHODS:
+            raise BudgetError("Choose Debit, Ben Mastercard, or Carly Mastercard.")
+        method = body.method
     return {
         "day": parse_date(body.date),
         "amount_cents": parse_amount_cents(body.amount),
         "kind": body.kind,
         "category_id": body.category_id,
         "notes": clean_notes(body.notes),
+        "method": method,
     }
 
 

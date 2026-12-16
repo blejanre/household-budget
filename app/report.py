@@ -36,6 +36,7 @@ def export_from(
         {
             "date": row["date"],
             "kind": row["kind"],
+            "method": row["method"] or "",
             "category": row["category"],
             "amount": format_cents(row["amount_cents"]),
             "notes": row["notes"],
@@ -80,7 +81,7 @@ def render_markdown(report: dict) -> str:
         "",
         "## Transactions",
         "",
-        "date | kind | category | amount | notes",
+        "date | kind | method | category | amount | notes",
     ]
     for row in report["transactions"]:
         lines.append(
@@ -88,6 +89,7 @@ def render_markdown(report: dict) -> str:
                 [
                     _cell(row["date"]),
                     _cell(row["kind"]),
+                    _cell(_method_label(row.get("method"))),
                     _cell(row["category"]),
                     _cell(row["amount"]),
                     _cell(row["notes"]),
@@ -110,6 +112,14 @@ def _category_lines(rows: list[dict]) -> list[str]:
     if not rows:
         return ["- none"]
     return [f"- {row['category']}: {row['total']} ({row['count']})" for row in rows]
+
+
+def _method_label(value: str) -> str:
+    return {
+        "debit": "Debit",
+        "ben_mastercard": "Ben Mastercard",
+        "carly_mastercard": "Carly Mastercard",
+    }.get(value or "", "")
 
 
 def _cell(value: str) -> str:

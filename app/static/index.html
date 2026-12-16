@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Budget">
   <title>Household budget</title>
-  <link rel="stylesheet" href="/static/styles.css?v=3">
+  <link rel="stylesheet" href="/static/styles.css?v=4">
 </head>
 <body>
   <div id="login-view">
@@ -57,6 +57,14 @@
             <span>Category</span>
             <select id="entry-category" required></select>
           </label>
+          <label class="field" id="method-field">
+            <span>Method</span>
+            <select id="entry-method">
+              <option value="debit">Debit</option>
+              <option value="ben_mastercard">Ben Mastercard</option>
+              <option value="carly_mastercard">Carly Mastercard</option>
+            </select>
+          </label>
           <label class="field">
             <span>Notes</span>
             <textarea id="entry-notes" rows="2" maxlength="500" placeholder="Optional"></textarea>
@@ -94,6 +102,10 @@
           <button type="button" data-month-step="1" aria-label="Next month">Next</button>
         </div>
         <p id="month-count" class="hint"></p>
+        <div class="segment layout-toggle" role="group" aria-label="Month layout">
+          <button type="button" data-month-layout="together" aria-pressed="true">Together</button>
+          <button type="button" data-month-layout="accounts" aria-pressed="false">By account</button>
+        </div>
         <p id="month-hint" class="hint" hidden>Tap a category for its entries, or an entry to edit it.</p>
         <div id="month-list" class="stack"></div>
         <p id="month-empty" class="hint" hidden>No entries this month.</p>
@@ -158,6 +170,6 @@
   </div>
 
   <noscript>This budget needs JavaScript.</noscript>
-  <script src="/static/app.js?v=3"></script>
+  <script src="/static/app.js?v=4"></script>
 </body>
 </html>

@@ -2,6 +2,7 @@ const state = {
   screen: "add",
   kind: "spending",
   month: initialMonth(),
+  monthLayout: initialLayout(),
   categories: [],
   transactions: [],
   editing: null,
@@ -10,6 +11,11 @@ const state = {
 };
 
 const KIND_LABEL = { income: "Income", spending: "Spending", savings: "Savings" };
+const METHODS = [
+  { id: "debit", label: "Debit", short: "Debit" },
+  { id: "ben_mastercard", label: "Ben Mastercard", short: "Ben MC" },
+  { id: "carly_mastercard", label: "Carly Mastercard", short: "Carly MC" },
+];
 
 function todayISO() {
   const now = new Date();
@@ -24,6 +30,15 @@ function currentMonth() {
 function initialMonth() {
   const stored = sessionStorage.getItem("budget-month");
   return /^\d{4}-\d{2}$/.test(stored || "") ? stored : currentMonth();
+}
+
+function initialLayout() {
+  return sessionStorage.getItem("budget-month-layout") === "accounts" ? "accounts" : "together";
+}
+
+function initialMethod() {
+  const stored = sessionStorage.getItem("budget-method");
+  return METHODS.some((item) => item.id === stored) ? stored : "debit";
 }
 
 function isoDate(year, month, day) {
@@ -54,6 +69,19 @@ function shortDate(iso) {
     month: "short",
     day: "numeric",
   });
+}
+
+function dayLabel(iso) {
+  const [year, month, day] = iso.split("-").map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString("en-CA", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function methodShort(id) {
+  return METHODS.find((item) => item.id === id)?.short || "";
 }
 
 function toCents(amount) {
@@ -130,6 +158,7 @@ function setKind(kind) {
   document.querySelectorAll("[data-kind]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.kind === kind));
   });
+  document.querySelector("#method-field").hidden = kind !== "spending";
   renderCategorySelect();
   renderCategoryLists();
 }
@@ -198,6 +227,7 @@ function resetForm() {
   document.querySelector("#entry-date").value = todayISO();
   document.querySelector("#entry-amount").value = "";
   document.querySelector("#entry-notes").value = "";
+  document.querySelector("#entry-method").value = initialMethod();
   document.querySelector("#form-error").textContent = "";
   document.querySelector("#save-entry").textContent = "Save entry";
   document.querySelector("#cancel-edit").hidden = true;
@@ -223,6 +253,7 @@ function snapshotForm() {
     date: document.querySelector("#entry-date").value,
     amount: document.querySelector("#entry-amount").value,
     notes: document.querySelector("#entry-notes").value,
+    method: document.querySelector("#entry-method").value,
     categoryId: document.querySelector("#entry-category").value,
     saveLabel: document.querySelector("#save-entry").textContent,
     cancelHidden: document.querySelector("#cancel-edit").hidden,
@@ -235,6 +266,7 @@ function applyForm(form) {
   document.querySelector("#entry-date").value = form.date;
   document.querySelector("#entry-amount").value = form.amount;
   document.querySelector("#entry-notes").value = form.notes;
+  document.querySelector("#entry-method").value = form.method || initialMethod();
   document.querySelector("#form-error").textContent = "";
   document.querySelector("#save-entry").textContent = form.saveLabel;
   document.querySelector("#cancel-edit").hidden = form.cancelHidden;
@@ -289,6 +321,7 @@ async function showScreen(name, { fromTab = false, scroll = null } = {}) {
   document.querySelector("#screen-title").textContent = titles[name];
   renderMonthLabels();
   updateBackButton();
+  document.body.classList.toggle("layout-accounts", name === "month" && state.monthLayout === "accounts");
   if (name === "month") await loadMonth();
   if (name === "summary") await loadSummary();
   if (name === "export") await loadPreview();
@@ -348,9 +381,25 @@ async function loadMonth() {
   document.querySelector("#month-hint").hidden = state.transactions.length === 0;
   const noun = state.transactions.length === 1 ? "entry" : "entries";
   count.textContent = `${state.transactions.length} ${noun}`;
-  for (const group of groupTransactions(state.transactions)) {
-    list.append(monthGroup(group));
+  syncLayoutButtons();
+  if (state.monthLayout === "accounts") renderAccountColumns(list, state.transactions);
+  else {
+    for (const group of groupTransactions(state.transactions)) list.append(monthGroup(group));
   }
+}
+
+function syncLayoutButtons() {
+  document.querySelectorAll("[data-month-layout]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.monthLayout === state.monthLayout));
+  });
+  document.body.classList.toggle("layout-accounts", state.screen === "month" && state.monthLayout === "accounts");
+}
+
+function setMonthLayout(layout) {
+  state.monthLayout = layout === "accounts" ? "accounts" : "together";
+  sessionStorage.setItem("budget-month-layout", state.monthLayout);
+  syncLayoutButtons();
+  if (state.screen === "month") return loadMonth();
 }
 
 function groupTransactions(rows) {
@@ -383,24 +432,70 @@ function monthGroup(group) {
   meta.textContent = `${moneyFromCents(total)} · ${group.items.length} ${noun}`;
   header.append(name, meta);
   section.append(header);
-  for (const tx of group.items) section.append(entryButton(tx));
+  appendDated(section, group.items, { showDate: false, showMethod: true });
   return section;
 }
 
-function entryButton(tx) {
+function renderAccountColumns(list, rows) {
+  const wrap = document.createElement("div");
+  wrap.className = "account-columns";
+  for (const method of METHODS) {
+    const items = rows.filter((tx) => tx.kind === "spending" && tx.method === method.id);
+    const column = document.createElement("section");
+    column.className = "account-col";
+    const title = document.createElement("h3");
+    title.textContent = method.label;
+    const latest = document.createElement("p");
+    latest.className = "hint latest";
+    latest.textContent = items.length ? `Latest ${dayLabel(items[0].date)}` : "No spending this month.";
+    column.append(title, latest);
+    appendDated(column, items, { showDate: false, showMethod: false });
+    wrap.append(column);
+  }
+  list.append(wrap);
+}
+
+function appendDated(parent, rows, options) {
+  let last = "";
+  for (const tx of rows) {
+    if (tx.date !== last) {
+      parent.append(dayBreak(tx.date));
+      last = tx.date;
+    }
+    parent.append(entryButton(tx, options));
+  }
+}
+
+function dayBreak(iso) {
+  const row = document.createElement("div");
+  row.className = "day-break";
+  row.textContent = dayLabel(iso);
+  return row;
+}
+
+function entryButton(tx, { showDate = true, showMethod = false } = {}) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "entry";
   button.dataset.edit = String(tx.id);
-  const date = document.createElement("span");
-  date.className = "entry-date";
-  date.textContent = shortDate(tx.date);
+  if (showDate) {
+    const date = document.createElement("span");
+    date.className = "entry-date";
+    date.textContent = shortDate(tx.date);
+    button.append(date);
+  }
   const main = document.createElement("span");
   main.className = "entry-main";
   const category = document.createElement("span");
   category.className = "entry-cat";
   category.textContent = tx.category;
   main.append(category);
+  if (showMethod && tx.method) {
+    const method = document.createElement("span");
+    method.className = "entry-method";
+    method.textContent = methodShort(tx.method);
+    main.append(method);
+  }
   if (tx.notes) {
     const note = document.createElement("span");
     note.className = "entry-note";
@@ -410,7 +505,7 @@ function entryButton(tx) {
   const amount = document.createElement("span");
   amount.className = `entry-amt ${tx.kind}`;
   amount.textContent = money(tx.amount);
-  button.append(date, main, amount);
+  button.append(main, amount);
   return button;
 }
 
@@ -443,7 +538,7 @@ async function loadCategory() {
   empty.hidden = rows.length > 0;
   empty.textContent = "No entries this month.";
   hint.hidden = rows.length === 0;
-  for (const tx of rows) list.append(entryButton(tx));
+  appendDated(list, rows, { showDate: false, showMethod: true });
 }
 
 function differenceSentence(totals) {
@@ -620,6 +715,10 @@ async function saveEntry(event) {
     category_id: Number(select.value),
     notes: document.querySelector("#entry-notes").value,
   };
+  if (state.kind === "spending") {
+    payload.method = document.querySelector("#entry-method").value;
+    sessionStorage.setItem("budget-method", payload.method);
+  }
   const button = document.querySelector("#save-entry");
   button.disabled = true;
   try {
@@ -684,6 +783,7 @@ function startEdit(tx) {
   document.querySelector("#delete-entry").hidden = false;
   setKind(tx.kind);
   renderCategorySelect(tx.category_id);
+  if (tx.method) document.querySelector("#entry-method").value = tx.method;
   showScreen("add");
 }
 
@@ -776,6 +876,11 @@ document.addEventListener("click", async (event) => {
     await changeMonth(Number(step.dataset.monthStep));
     return;
   }
+  const layout = event.target.closest("[data-month-layout]");
+  if (layout) {
+    await setMonthLayout(layout.dataset.monthLayout);
+    return;
+  }
   const hide = event.target.closest("[data-hide]");
   if (hide) {
     await setHidden(Number(hide.dataset.hide), true);
@@ -795,6 +900,8 @@ document.addEventListener("click", async (event) => {
   const category = event.target.closest("[data-category]");
   if (category) await openCategory(category.dataset.category);
 });
+
+syncLayoutButtons();
 
 fetch("/api/session")
   .then(async (response) => {

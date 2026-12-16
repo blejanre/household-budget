@@ -1,3 +1,10 @@
+const KIND_LABEL = { income: "Income", spending: "Spending", savings: "Savings" };
+const METHODS = [
+  { id: "debit", label: "Debit", short: "Debit" },
+  { id: "ben_mastercard", label: "Ben Mastercard", short: "Ben MC" },
+  { id: "carly_mastercard", label: "Carly Mastercard", short: "Carly MC" },
+];
+
 const state = {
   screen: "add",
   kind: "spending",
@@ -5,17 +12,11 @@ const state = {
   monthLayout: initialLayout(),
   categories: [],
   transactions: [],
+  method: initialMethod(),
   editing: null,
   categoryId: null,
   nav: [],
 };
-
-const KIND_LABEL = { income: "Income", spending: "Spending", savings: "Savings" };
-const METHODS = [
-  { id: "debit", label: "Debit", short: "Debit" },
-  { id: "ben_mastercard", label: "Ben Mastercard", short: "Ben MC" },
-  { id: "carly_mastercard", label: "Carly Mastercard", short: "Carly MC" },
-];
 
 function todayISO() {
   const now = new Date();
@@ -150,6 +151,7 @@ async function enterApp() {
   if (!date.value) date.value = todayISO();
   await loadCategories();
   setKind(state.kind);
+  setMethod(state.method);
   await showScreen("add");
 }
 
@@ -161,6 +163,13 @@ function setKind(kind) {
   document.querySelector("#method-field").hidden = kind !== "spending";
   renderCategorySelect();
   renderCategoryLists();
+}
+
+function setMethod(method) {
+  state.method = METHODS.some((item) => item.id === method) ? method : "debit";
+  document.querySelectorAll("[data-method]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.method === state.method));
+  });
 }
 
 async function loadCategories() {
@@ -227,7 +236,7 @@ function resetForm() {
   document.querySelector("#entry-date").value = todayISO();
   document.querySelector("#entry-amount").value = "";
   document.querySelector("#entry-notes").value = "";
-  document.querySelector("#entry-method").value = initialMethod();
+  setMethod(initialMethod());
   document.querySelector("#form-error").textContent = "";
   document.querySelector("#save-entry").textContent = "Save entry";
   document.querySelector("#cancel-edit").hidden = true;
@@ -253,7 +262,7 @@ function snapshotForm() {
     date: document.querySelector("#entry-date").value,
     amount: document.querySelector("#entry-amount").value,
     notes: document.querySelector("#entry-notes").value,
-    method: document.querySelector("#entry-method").value,
+    method: state.method,
     categoryId: document.querySelector("#entry-category").value,
     saveLabel: document.querySelector("#save-entry").textContent,
     cancelHidden: document.querySelector("#cancel-edit").hidden,
@@ -266,7 +275,7 @@ function applyForm(form) {
   document.querySelector("#entry-date").value = form.date;
   document.querySelector("#entry-amount").value = form.amount;
   document.querySelector("#entry-notes").value = form.notes;
-  document.querySelector("#entry-method").value = form.method || initialMethod();
+  setMethod(form.method || initialMethod());
   document.querySelector("#form-error").textContent = "";
   document.querySelector("#save-entry").textContent = form.saveLabel;
   document.querySelector("#cancel-edit").hidden = form.cancelHidden;
@@ -716,7 +725,7 @@ async function saveEntry(event) {
     notes: document.querySelector("#entry-notes").value,
   };
   if (state.kind === "spending") {
-    payload.method = document.querySelector("#entry-method").value;
+    payload.method = state.method;
     sessionStorage.setItem("budget-method", payload.method);
   }
   const button = document.querySelector("#save-entry");
@@ -783,7 +792,7 @@ function startEdit(tx) {
   document.querySelector("#delete-entry").hidden = false;
   setKind(tx.kind);
   renderCategorySelect(tx.category_id);
-  if (tx.method) document.querySelector("#entry-method").value = tx.method;
+  setMethod(tx.method || initialMethod());
   showScreen("add");
 }
 
@@ -857,6 +866,10 @@ document.querySelector("#category-form").addEventListener("submit", addCategory)
 document.querySelector(".segment").addEventListener("click", (event) => {
   const button = event.target.closest("[data-kind]");
   if (button) setKind(button.dataset.kind);
+});
+document.querySelector("#method-field").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-method]");
+  if (button) setMethod(button.dataset.method);
 });
 document.querySelector("#download-md").addEventListener("click", () => downloadReport("md"));
 document.querySelector("#download-json").addEventListener("click", () => downloadReport("json"));

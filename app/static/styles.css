@@ -172,6 +172,17 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 
 .segment button[aria-pressed="true"][data-kind="savings"] { background: var(--save); color: white; }
 
+.segment.method-toggle button {
+  min-height: 32px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.segment.method-toggle button[aria-pressed="true"] {
+  background: var(--spend);
+  color: white;
+}
+
 .segment.layout-toggle { grid-template-columns: 1fr 1fr; }
 
 .segment.layout-toggle button[aria-pressed="true"] { background: var(--accent); color: #f7f3ea; }

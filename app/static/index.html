@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Budget">
   <title>Household budget</title>
-  <link rel="stylesheet" href="/static/styles.css?v=4">
+  <link rel="stylesheet" href="/static/styles.css?v=6">
 </head>
 <body>
   <div id="login-view">
@@ -42,6 +42,11 @@
             <button type="button" data-kind="spending" aria-pressed="true">Spending</button>
             <button type="button" data-kind="savings" aria-pressed="false">Savings</button>
           </div>
+          <div class="segment method-toggle" id="method-field" role="group" aria-label="Spending account">
+            <button type="button" data-method="carly_mastercard" aria-pressed="false">Carly MC</button>
+            <button type="button" data-method="debit" aria-pressed="true">Debit</button>
+            <button type="button" data-method="ben_mastercard" aria-pressed="false">Ben MC</button>
+          </div>
           <label class="field">
             <span>Date</span>
             <input id="entry-date" type="date" required>
@@ -56,14 +61,6 @@
           <label class="field">
             <span>Category</span>
             <select id="entry-category" required></select>
-          </label>
-          <label class="field" id="method-field">
-            <span>Method</span>
-            <select id="entry-method">
-              <option value="debit">Debit</option>
-              <option value="ben_mastercard">Ben Mastercard</option>
-              <option value="carly_mastercard">Carly Mastercard</option>
-            </select>
           </label>
           <label class="field">
             <span>Notes</span>
@@ -170,6 +167,6 @@
   </div>
 
   <noscript>This budget needs JavaScript.</noscript>
-  <script src="/static/app.js?v=4"></script>
+  <script src="/static/app.js?v=6"></script>
 </body>
 </html>
